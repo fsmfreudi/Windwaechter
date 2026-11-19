@@ -9,57 +9,26 @@ jobs:
   check-wind:
     runs-on: ubuntu-latest
     steps:
-      - name: Winddaten prüfen und eWeLink Storen steuern
+      - name: eWeLink Schalter-Typ prüfen
         env:
-          STATION_ID: ${{ secrets.WU_STATION_ID }}
-          API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
           DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
-          GRENZWERT_KMH: 5
         run: |
           npm install ewelink-api --silent
           node -e '
             const ewelink = require("ewelink-api");
             (async () => {
-              const station = (process.env.STATION_ID || "").trim();
-              const key = (process.env.API_KEY || "").trim();
-              const host = ["api", "weather", "com"].join(".");
-              const url = "https://" + host + "/v2/pws/observations/current?stationId=" + station + "&format=json&units=m&apiKey=" + key;
-
-              const res = await fetch(url);
-              if (!res.ok) {
-                throw new Error("Weather Underground Fehler: HTTP " + res.status);
-              }
-              const data = await res.json();
-              const first = Array.isArray(data.observations) ? data.observations.at(0) : null;
-              const metric = first && first.metric ? first.metric : {};
-              const wind = Number(metric.windSpeed || 0);
-              const boeen = Number(metric.windGust || 0);
-              const grenze = Number(process.env.GRENZWERT_KMH);
-
-              console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
-
-              if (wind >= grenze || boeen >= grenze) {
-                console.log("Grenzwert überschritten! Sende Befehl an alle Storen...");
-                const login = (process.env.EWELINK_EMAIL || "").trim();
-                const auth = login.startsWith("+") ? { phoneNumber: login } : { email: login };
-                const connection = new ewelink({
-                  ...auth,
-                  password: process.env.EWELINK_PASSWORD.trim(),
-                  region: "eu"
-                });
-
-                const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
-                for (const id of ids) {
-                  const status = await connection.setDevicePowerState(id, "on");
-                  console.log("Storen " + id + " Antwort:", JSON.stringify(status));
-                  if (status && status.error) {
-                    throw new Error("eWeLink Fehler bei " + id + ": " + JSON.stringify(status));
-                  }
-                }
-              } else {
-                console.log("Wind im grünen Bereich. Keine Aktion nötig.");
-              }
+              const login = (process.env.EWELINK_EMAIL || "").trim();
+              const auth = login.startsWith("+") ? { phoneNumber: login } : { email: login };
+              const connection = new ewelink({
+                ...auth,
+                password: process.env.EWELINK_PASSWORD.trim(),
+                region: "eu"
+              });
+              const firstId = (process.env.DEVICE_ID || "").split(",").at(0).trim();
+              const device = await connection.getDevice(firstId);
+              console.log("MODELL:", device.productModel);
+              console.log("PARAMETER:", JSON.stringify(device.params));
             })();
           '
