@@ -16,7 +16,7 @@ jobs:
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
           DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
-          GRENZWERT_KMH: 35
+          GRENZWERT_KMH: 5
         run: |
           npm install ewelink-api --silent
           node -e '
