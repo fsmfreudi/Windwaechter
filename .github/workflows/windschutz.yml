@@ -18,19 +18,24 @@ jobs:
           DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
           GRENZWERT_KMH: 35
         run: |
+          CLEAN_STATION=$(echo "$STATION_ID" | tr -d '[:space:]')
+          CLEAN_KEY=$(echo "$API_KEY" | tr -d '[:space:]')
+          curl -sS "https://weather.com{CLEAN_STATION}&format=json&units=m&apiKey=${CLEAN_KEY}" -o wetter.json
+          
           npm install ewelink-api --silent
           node -e '
+            const fs = require("fs");
             const ewelink = require("ewelink-api");
             (async () => {
-              const url = "https://weather.com" + process.env.STATION_ID + "&format=json&units=m&apiKey=" + process.env.API_KEY;
-              const res = await fetch(url);
-              if (!res.ok) {
-                throw new Error("Weather Underground Fehler: HTTP " + res.status);
+              const raw = fs.readFileSync("wetter.json", "utf8");
+              if (!raw) {
+                throw new Error("Keine Daten von Weather Underground erhalten. Prüfe WU_STATION_ID und WU_API_KEY.");
               }
-              const data = await res.json();
-              const obs = (data.observations && data.observations[0] && data.observations[0].metric) ? data.observations[0].metric : {};
-              const wind = obs.windSpeed || 0;
-              const boeen = obs.windGust || 0;
+              const data = JSON.parse(raw);
+              const first = Array.isArray(data.observations) ? data.observations[0] : null;
+              const metric = first && first.metric ? first.metric : {};
+              const wind = Number(metric.windSpeed || 0);
+              const boeen = Number(metric.windGust || 0);
               const grenze = Number(process.env.GRENZWERT_KMH);
 
               console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
@@ -38,12 +43,15 @@ jobs:
               if (wind >= grenze || boeen >= grenze) {
                 console.log("Grenzwert überschritten! Sende Befehl an eWeLink...");
                 const connection = new ewelink({
-                  email: process.env.EWELINK_EMAIL,
-                  password: process.env.EWELINK_PASSWORD,
+                  email: process.env.EWELINK_EMAIL.trim(),
+                  password: process.env.EWELINK_PASSWORD.trim(),
                   region: "eu"
                 });
-                const status = await connection.setDevicePowerState(process.env.DEVICE_ID, "on");
-                console.log("eWeLink Antwort:", status);
+                const status = await connection.setDevicePowerState(process.env.DEVICE_ID.trim(), "on");
+                console.log("eWeLink Antwort:", JSON.stringify(status));
+                if (status && status.error) {
+                  throw new Error("eWeLink Fehler: " + JSON.stringify(status));
+                }
               } else {
                 console.log("Wind im grünen Bereich. Keine Aktion nötig.");
               }
