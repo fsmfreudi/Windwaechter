@@ -1,0 +1,31 @@
+name: Windschutz Storen
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check-wind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Winddaten prüfen und Storen steuern
+        env:
+          STATION_ID: ${{ secrets.WU_STATION_ID }}
+          API_KEY: ${{ secrets.WU_API_KEY }}
+          WEBHOOK_URL: ${{ secrets.STOREN_WEBHOOK_URL }}
+          GRENZWERT_KMH: 20
+        run: |
+          RESPONSE=$(curl -s "https://weather.com{STATION_ID}&format=json&units=m&apiKey=${API_KEY}")
+          
+          WIND=$(echo "$RESPONSE" | jq -r '.observations[0].metric.windSpeed // 0')
+          BOEEN=$(echo "$RESPONSE" | jq -r '.observations[0].metric.windGust // 0')
+          
+          echo "Aktueller Wind: ${WIND} km/h | Böen: ${BOEEN} km/h"
+          
+          if (( $(echo "$WIND >= $GRENZWERT_KMH" | bc -l) )) || (( $(echo "$BOEEN >= $GRENZWERT_KMH" | bc -l) )); then
+            echo "Grenzwert überschritten! Fahre Storen hoch..."
+            curl -s -X POST "$WEBHOOK_URL"
+          else
+            echo "Wind im grünen Bereich. Keine Aktion nötig."
+          fi
