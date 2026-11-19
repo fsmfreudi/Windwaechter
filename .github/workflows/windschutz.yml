@@ -9,13 +9,14 @@ jobs:
   check-wind:
     runs-on: ubuntu-latest
     steps:
-      - name: Winddaten prüfen und DUALR3 Storen steuern
+      - name: Wind und UV prüfen und DUALR3 Storen steuern
         env:
           STATION_ID: ${{ secrets.WU_STATION_ID }}
           API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
-          GRENZWERT_KMH: 30
+          GRENZWERT_WIND_KMH: 35
+          GRENZWERT_UV: 6
         run: |
           npm install ewelink-api-next --silent
           node -e '
@@ -32,67 +33,87 @@ jobs:
               const metric = first && first.metric ? first.metric : {};
               const wind = Number(metric.windSpeed || 0);
               const boeen = Number(metric.windGust || 0);
-              const grenze = Number(process.env.GRENZWERT_KMH);
+              const uv = Number((first && first.uv) || 0);
 
-              console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
+              const maxWind = Number(process.env.GRENZWERT_WIND_KMH);
+              const minUv = Number(process.env.GRENZWERT_UV);
 
-              if (wind >= grenze || boeen >= grenze) {
-                const login = (process.env.EWELINK_EMAIL || "").trim();
-                const isPhone = login.startsWith("+");
-                const appId = "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak";
-                const appSecret = "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV";
+              console.log("Wind: " + wind + " km/h | Böen: " + boeen + " km/h | UV-Index: " + uv);
 
-                const client = new eWeLink.WebAPI({ appId, appSecret, region: "eu" });
-                const auth = await client.user.login({
-                  account: login,
-                  password: process.env.EWELINK_PASSWORD.trim(),
-                  areaCode: isPhone ? login.slice(0, 3) : "+41"
-                });
+              let zielPosition = null;
+              if (wind >= maxWind || boeen >= maxWind) {
+                console.log("Wind-Grenzwert überschritten! Fahre alle Storen hoch (100)...");
+                zielPosition = 100;
+              } else if (uv >= minUv) {
+                console.log("UV-Grenzwert erreicht und Wind ruhig! Fahre Storen herunter (0)...");
+                zielPosition = 0;
+              } else {
+                console.log("Weder Starkwind noch hohe UV-Strahlung. Keine Aktion nötig.");
+                process.exit(0);
+              }
 
-                let socket;
-                const wsClient = new eWeLink.Ws({ appId, appSecret, region: "eu" });
-                await wsClient.Connect.create(
-                  {
-                    appId: appId,
-                    at: auth.data.at,
-                    region: "eu",
-                    userApiKey: auth.data.user.apikey
-                  },
-                  (ws) => {
-                    socket = ws;
-                    ws.on("message", (msg) => {
-                      console.log("DUALR3 RÜCKMELDUNG:", msg.toString());
-                    });
-                  }
-                );
+              const login = (process.env.EWELINK_EMAIL || "").trim();
+              const isPhone = login.startsWith("+");
+              const appId = "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak";
+              const appSecret = "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV";
 
-                await new Promise(r => setTimeout(r, 1500));
+              const client = new eWeLink.WebAPI({ appId, appSecret, region: "eu" });
+              const auth = await client.user.login({
+                account: login,
+                password: process.env.EWELINK_PASSWORD.trim(),
+                areaCode: isPhone ? login.slice(0, 3) : "+41"
+              });
 
-                const things = await client.device.getAllThings();
-                const list = (things.data && things.data.thingList) || [];
-                const dualR3List = list.filter(t => t.itemData && t.itemData.productModel === "DUALR3");
-
-                console.log("Gefundene DUALR3 Storen:", dualR3List.length);
-
-                for (const item of dualR3List) {
-                  const dev = item.itemData;
-                  console.log("Sende Hochfahr-Befehl an:", dev.name);
-                  const payload = JSON.stringify({
-                    action: "update",
-                    apikey: dev.apikey || auth.data.user.apikey,
-                    deviceid: dev.deviceid,
-                    userAgent: "app",
-                    sequence: String(Date.now()),
-                    params: { location: 100 }
+              let socket;
+              const wsClient = new eWeLink.Ws({ appId, appSecret, region: "eu" });
+              await wsClient.Connect.create(
+                {
+                  appId: appId,
+                  at: auth.data.at,
+                  region: "eu",
+                  userApiKey: auth.data.user.apikey
+                },
+                (ws) => {
+                  socket = ws;
+                  ws.on("message", (msg) => {
+                    console.log("DUALR3 RÜCKMELDUNG:", msg.toString());
                   });
-                  socket.send(payload);
-                  await new Promise(r => setTimeout(r, 1000));
+                }
+              );
+
+              await new Promise(r => setTimeout(r, 1500));
+
+              const things = await client.device.getAllThings();
+              const list = (things.data && things.data.thingList) || [];
+              const dualR3List = list.filter(t => t.itemData && t.itemData.productModel === "DUALR3");
+
+              for (const item of dualR3List) {
+                const dev = item.itemData;
+                const aktuell = dev.params && typeof dev.params.currLocation === "number" ? dev.params.currLocation : null;
+
+                if (zielPosition === 0 && aktuell !== null && aktuell <= 5) {
+                  console.log(dev.name + " ist bereits unten (" + aktuell + "%). Überspringe.");
+                  continue;
+                }
+                if (zielPosition === 100 && aktuell !== null && aktuell >= 95) {
+                  console.log(dev.name + " ist bereits oben (" + aktuell + "%). Überspringe.");
+                  continue;
                 }
 
-                await new Promise(r => setTimeout(r, 2000));
-                process.exit(0);
-              } else {
-                console.log("Wind im grünen Bereich. Keine Aktion nötig.");
+                console.log("Sende Position " + zielPosition + " an:", dev.name);
+                const payload = JSON.stringify({
+                  action: "update",
+                  apikey: dev.apikey || auth.data.user.apikey,
+                  deviceid: dev.deviceid,
+                  userAgent: "app",
+                  sequence: String(Date.now()),
+                  params: { location: zielPosition }
+                });
+                socket.send(payload);
+                await new Promise(r => setTimeout(r, 1000));
               }
+
+              await new Promise(r => setTimeout(r, 2000));
+              process.exit(0);
             })();
           '
