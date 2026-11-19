@@ -28,9 +28,6 @@ jobs:
               const url = "https://" + host + "/v2/pws/observations/current?stationId=" + station + "&format=json&units=m&apiKey=" + key;
 
               const res = await fetch(url);
-              if (!res.ok) {
-                throw new Error("Weather Underground Fehler: HTTP " + res.status);
-              }
               const data = await res.json();
               const first = Array.isArray(data.observations) ? data.observations.at(0) : null;
               const metric = first && first.metric ? first.metric : {};
@@ -41,53 +38,43 @@ jobs:
               console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
 
               if (wind >= grenze || boeen >= grenze) {
-                console.log("Grenzwert überschritten! Fahre alle Storen hoch...");
                 const login = (process.env.EWELINK_EMAIL || "").trim();
                 const isPhone = login.startsWith("+");
                 const appId = "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak";
                 const appSecret = "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV";
 
-                const client = new eWeLink.WebAPI({
-                  appId: appId,
-                  appSecret: appSecret,
-                  region: "eu"
-                });
-
+                const client = new eWeLink.WebAPI({ appId, appSecret, region: "eu" });
                 const auth = await client.user.login({
                   account: login,
                   password: process.env.EWELINK_PASSWORD.trim(),
                   areaCode: isPhone ? login.slice(0, 3) : "+41"
                 });
-                if (auth.error !== 0) {
-                  throw new Error("eWeLink Login Fehler: " + JSON.stringify(auth));
-                }
 
-                const wsClient = new eWeLink.Ws({
-                  appId: appId,
-                  appSecret: appSecret,
-                  region: "eu"
-                });
-
-                await wsClient.Connect.create({
-                  appId: appId,
-                  at: auth.data.at,
-                  region: "eu",
-                  userApiKey: auth.data.user.apikey
-                });
+                const wsClient = new eWeLink.Ws({ appId, appSecret, region: "eu" });
+                await wsClient.Connect.create(
+                  {
+                    appId: appId,
+                    at: auth.data.at,
+                    region: "eu",
+                    userApiKey: auth.data.user.apikey
+                  },
+                  (ws) => {
+                    ws.on("message", (msg) => {
+                      console.log("DUALR3 RÜCKMELDUNG:", msg.toString());
+                    });
+                  }
+                );
 
                 await new Promise(r => setTimeout(r, 1500));
 
                 const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
                 for (const id of ids) {
-                  await wsClient.Connect.updateState(id, { motorTurn: 2 });
-                  console.log("Befehl an Storen " + id + " gesendet!");
-                  await new Promise(r => setTimeout(r, 500));
+                  await wsClient.Connect.updateState(id, { location: 100 });
+                  await new Promise(r => setTimeout(r, 1500));
                 }
 
                 await new Promise(r => setTimeout(r, 2000));
                 process.exit(0);
-              } else {
-                console.log("Wind im grünen Bereich. Keine Aktion nötig.");
               }
             })();
           '
