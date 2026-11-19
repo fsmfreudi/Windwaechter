@@ -15,7 +15,7 @@ jobs:
           API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
-          GRENZWERT_KMH: 5
+          GRENZWERT_KMH: 30
         run: |
           npm install ewelink-api-next --silent
           node -e '
