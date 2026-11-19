@@ -28,7 +28,7 @@ jobs:
                 throw new Error(`Weather Underground Fehler: HTTP ${res.status}`);
               }
               const data = await res.json();
-              const obs = data.observations && data.observations[0] ? data.observations[0].metric : {};
+              const obs = (data.observations && data.observations[0] && data.observations[0].metric) ? data.observations[0].metric : {};
               const wind = obs.windSpeed || 0;
               const boeen = obs.windGust || 0;
               const grenze = Number(process.env.GRENZWERT_KMH);
