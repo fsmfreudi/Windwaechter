@@ -16,7 +16,7 @@ jobs:
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
           DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
-          GRENZWERT_KMH: 5
+          GRENZWERT_KMH: 35
         run: |
           npm install ewelink-api --silent
           node -e '
@@ -41,16 +41,22 @@ jobs:
               console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
 
               if (wind >= grenze || boeen >= grenze) {
-                console.log("Grenzwert überschritten! Sende Befehl an eWeLink...");
+                console.log("Grenzwert überschritten! Sende Befehl an alle Storen...");
+                const login = (process.env.EWELINK_EMAIL || "").trim();
+                const auth = login.startsWith("+") ? { phoneNumber: login } : { email: login };
                 const connection = new ewelink({
-                  email: process.env.EWELINK_EMAIL.trim(),
+                  ...auth,
                   password: process.env.EWELINK_PASSWORD.trim(),
                   region: "eu"
                 });
-                const status = await connection.setDevicePowerState(process.env.DEVICE_ID.trim(), "on");
-                console.log("eWeLink Antwort:", JSON.stringify(status));
-                if (status && status.error) {
-                  throw new Error("eWeLink Fehler: " + JSON.stringify(status));
+
+                const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
+                for (const id of ids) {
+                  const status = await connection.setDevicePowerState(id, "on");
+                  console.log("Storen " + id + " Antwort:", JSON.stringify(status));
+                  if (status && status.error) {
+                    throw new Error("eWeLink Fehler bei " + id + ": " + JSON.stringify(status));
+                  }
                 }
               } else {
                 console.log("Wind im grünen Bereich. Keine Aktion nötig.");
