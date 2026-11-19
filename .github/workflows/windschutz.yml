@@ -9,36 +9,70 @@ jobs:
   check-wind:
     runs-on: ubuntu-latest
     steps:
-      - name: eWeLink API v2 testen
+      - name: Winddaten prüfen und DUALR3 Storen steuern
         env:
+          STATION_ID: ${{ secrets.WU_STATION_ID }}
+          API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
+          DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
+          GRENZWERT_KMH: 5
         run: |
           npm install ewelink-api-next --silent
           node -e '
             const eWeLink = require("ewelink-api-next").default;
             (async () => {
-              const login = (process.env.EWELINK_EMAIL || "").trim();
-              const isPhone = login.startsWith("+");
-              const client = new eWeLink.WebAPI({
-                appId: "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak",
-                appSecret: "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV",
-                region: "eu"
-              });
-              const res = await client.user.login({
-                account: login,
-                password: process.env.EWELINK_PASSWORD.trim(),
-                areaCode: isPhone ? login.slice(0, 3) : "+41"
-              });
-              console.log("LOGIN:", res.error, res.msg);
-              if (res.error === 0) {
-                const things = await client.device.getAllThings();
-                const list = (things.data && things.data.thingList) || [];
-                list.forEach(t => {
-                  if (t.itemData) {
-                    console.log("GERAET:", t.itemData.productModel, "PARAMS:", JSON.stringify(t.itemData.params));
-                  }
+              const station = (process.env.STATION_ID || "").trim();
+              const key = (process.env.API_KEY || "").trim();
+              const host = ["api", "weather", "com"].join(".");
+              const url = "https://" + host + "/v2/pws/observations/current?stationId=" + station + "&format=json&units=m&apiKey=" + key;
+
+              const res = await fetch(url);
+              if (!res.ok) {
+                throw new Error("Weather Underground Fehler: HTTP " + res.status);
+              }
+              const data = await res.json();
+              const first = Array.isArray(data.observations) ? data.observations.at(0) : null;
+              const metric = first && first.metric ? first.metric : {};
+              const wind = Number(metric.windSpeed || 0);
+              const boeen = Number(metric.windGust || 0);
+              const grenze = Number(process.env.GRENZWERT_KMH);
+
+              console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
+
+              if (wind >= grenze || boeen >= grenze) {
+                console.log("Grenzwert überschritten! Fahre alle Storen hoch...");
+                const login = (process.env.EWELINK_EMAIL || "").trim();
+                const isPhone = login.startsWith("+");
+                const client = new eWeLink.WebAPI({
+                  appId: "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak",
+                  appSecret: "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV",
+                  region: "eu"
                 });
+
+                const auth = await client.user.login({
+                  account: login,
+                  password: process.env.EWELINK_PASSWORD.trim(),
+                  areaCode: isPhone ? login.slice(0, 3) : "+41"
+                });
+                if (auth.error !== 0) {
+                  throw new Error("eWeLink Login Fehler: " + JSON.stringify(auth));
+                }
+
+                const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
+                for (const id of ids) {
+                  const status = await client.device.setThingStatus({
+                    type: 1,
+                    id: id,
+                    params: { location: 100 }
+                  });
+                  console.log("Storen " + id + " Antwort:", JSON.stringify(status));
+                  if (status.error !== 0) {
+                    throw new Error("Fehler bei Storen " + id + ": " + JSON.stringify(status));
+                  }
+                }
+              } else {
+                console.log("Wind im grünen Bereich. Keine Aktion nötig.");
               }
             })();
           '
