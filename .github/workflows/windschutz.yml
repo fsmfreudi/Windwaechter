@@ -68,21 +68,20 @@ jobs:
                   region: "eu"
                 });
 
-                await wsClient.connect({
+                await wsClient.Connect.create({
                   appId: appId,
                   at: auth.data.at,
                   region: "eu",
                   userApiKey: auth.data.user.apikey
                 });
 
+                await new Promise(r => setTimeout(r, 1500));
+
                 const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
                 for (const id of ids) {
-                  const status = await wsClient.updateThing({
-                    ownerApikey: auth.data.user.apikey,
-                    deviceid: id,
-                    params: { location: 100 }
-                  });
-                  console.log("Storen " + id + " Antwort:", JSON.stringify(status));
+                  await wsClient.Connect.updateState(id, { location: 100 });
+                  console.log("Befehl an Storen " + id + " gesendet!");
+                  await new Promise(r => setTimeout(r, 500));
                 }
 
                 await new Promise(r => setTimeout(r, 2000));
