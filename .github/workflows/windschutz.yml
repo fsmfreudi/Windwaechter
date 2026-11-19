@@ -66,15 +66,21 @@ jobs:
                     });
                   }
                 );
-
                 await new Promise(r => setTimeout(r, 1500));
 
-                const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
-                for (const id of ids) {
+                const things = await client.device.getAllThings();
+                const list = (things.data && things.data.thingList) || [];
+                const dualR3List = list.filter(t => t.itemData && t.itemData.productModel === "DUALR3");
+
+                console.log("Gefundene DUALR3 Storen:", dualR3List.length);
+
+                for (const item of dualR3List) {
+                  const dev = item.itemData;
+                  console.log("Sende Hochfahr-Befehl an:", dev.name, "(" + dev.deviceid + ")");
                   const payload = JSON.stringify({
                     action: "update",
-                    apikey: auth.data.user.apikey,
-                    deviceid: id,
+                    apikey: dev.apikey || auth.data.user.apikey,
+                    deviceid: dev.deviceid,
                     userAgent: "app",
                     sequence: String(Date.now()),
                     params: { location: 100 }
@@ -85,6 +91,5 @@ jobs:
 
                 await new Promise(r => setTimeout(r, 2000));
                 process.exit(0);
-              }
-            })();
-          '
+
+                
