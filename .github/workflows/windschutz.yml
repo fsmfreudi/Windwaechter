@@ -9,23 +9,36 @@ jobs:
   check-wind:
     runs-on: ubuntu-latest
     steps:
-      - name: eWeLink Geräte und Region prüfen
+      - name: eWeLink API v2 testen
         env:
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
         run: |
-          npm install ewelink-api --silent
+          npm install ewelink-api-next --silent
           node -e '
-            const ewelink = require("ewelink-api");
+            const eWeLink = require("ewelink-api-next").default;
             (async () => {
               const login = (process.env.EWELINK_EMAIL || "").trim();
-              const auth = login.startsWith("+") ? { phoneNumber: login } : { email: login };
-              const connection = new ewelink({
-                ...auth,
-                password: process.env.EWELINK_PASSWORD.trim(),
+              const isPhone = login.startsWith("+");
+              const client = new eWeLink.WebAPI({
+                appId: "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak",
+                appSecret: "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV",
                 region: "eu"
               });
-              const devices = await connection.getDevices();
-              console.log("ANTWORT:", JSON.stringify(devices).slice(0, 1500));
+              const res = await client.user.login({
+                account: login,
+                password: process.env.EWELINK_PASSWORD.trim(),
+                areaCode: isPhone ? login.slice(0, 3) : "+41"
+              });
+              console.log("LOGIN:", res.error, res.msg);
+              if (res.error === 0) {
+                const things = await client.device.getAllThings();
+                const list = (things.data && things.data.thingList) || [];
+                list.forEach(t => {
+                  if (t.itemData) {
+                    console.log("GERAET:", t.itemData.productModel, "PARAMS:", JSON.stringify(t.itemData.params));
+                  }
+                });
+              }
             })();
           '
