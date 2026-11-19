@@ -9,14 +9,17 @@ jobs:
   check-wind:
     runs-on: ubuntu-latest
     steps:
-      - name: Wind und UV prüfen und DUALR3 Storen steuern
+      - name: Wind und Sonne prüfen und DUALR3 Storen steuern
         env:
           STATION_ID: ${{ secrets.WU_STATION_ID }}
           API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
           GRENZWERT_WIND_KMH: 35
-          GRENZWERT_UV: 6
+          GRENZWERT_SOLAR_WM2: 500
+          SONNE_START_UHR: 8
+          SONNE_ENDE_UHR: 19
+          SONNE_ZIEL_PROZENT: 15
         run: |
           npm install ewelink-api-next --silent
           node -e '
@@ -33,22 +36,31 @@ jobs:
               const metric = first && first.metric ? first.metric : {};
               const wind = Number(metric.windSpeed || 0);
               const boeen = Number(metric.windGust || 0);
-              const uv = Number((first && first.uv) || 0);
+              const solar = Number((first && first.solarRadiation) || 0);
 
               const maxWind = Number(process.env.GRENZWERT_WIND_KMH);
-              const minUv = Number(process.env.GRENZWERT_UV);
+              const minSolar = Number(process.env.GRENZWERT_SOLAR_WM2);
+              const startUhr = Number(process.env.SONNE_START_UHR);
+              const endeUhr = Number(process.env.SONNE_ENDE_UHR);
+              const sonnePos = Number(process.env.SONNE_ZIEL_PROZENT);
 
-              console.log("Wind: " + wind + " km/h | Böen: " + boeen + " km/h | UV-Index: " + uv);
+              const stundeCH = Number(new Intl.DateTimeFormat("de-CH", {
+                timeZone: "Europe/Zurich",
+                hour: "numeric",
+                hour12: false
+              }).format(new Date()));
+
+              console.log("Zeit (CH): " + stundeCH + " Uhr | Wind: " + wind + " km/h | Böen: " + boeen + " km/h | Sonne: " + solar + " W/m²");
 
               let zielPosition = null;
               if (wind >= maxWind || boeen >= maxWind) {
-                console.log("Wind-Grenzwert überschritten! Fahre alle Storen hoch (100)...");
+                console.log("Wind-Grenzwert überschritten! Fahre alle Storen hoch (100%)...");
                 zielPosition = 100;
-              } else if (uv >= minUv) {
-                console.log("UV-Grenzwert erreicht und Wind ruhig! Fahre Storen herunter (0)...");
-                zielPosition = 0;
+              } else if (stundeCH >= startUhr && stundeCH < endeUhr && solar >= minSolar) {
+                console.log("Starke Sonne im Zeitfenster! Fahre Storen auf " + sonnePos + "%...");
+                zielPosition = sonnePos;
               } else {
-                console.log("Weder Starkwind noch hohe UV-Strahlung. Keine Aktion nötig.");
+                console.log("Kein Handlungsbedarf. Alles im grünen Bereich.");
                 process.exit(0);
               }
 
@@ -91,16 +103,12 @@ jobs:
                 const dev = item.itemData;
                 const aktuell = dev.params && typeof dev.params.currLocation === "number" ? dev.params.currLocation : null;
 
-                if (zielPosition === 0 && aktuell !== null && aktuell <= 5) {
-                  console.log(dev.name + " ist bereits unten (" + aktuell + "%). Überspringe.");
-                  continue;
-                }
-                if (zielPosition === 100 && aktuell !== null && aktuell >= 95) {
-                  console.log(dev.name + " ist bereits oben (" + aktuell + "%). Überspringe.");
+                if (aktuell !== null && Math.abs(aktuell - zielPosition) <= 5) {
+                  console.log(dev.name + " ist bereits auf Zielposition (" + aktuell + "%). Überspringe.");
                   continue;
                 }
 
-                console.log("Sende Position " + zielPosition + " an:", dev.name);
+                console.log("Sende Position " + zielPosition + "% an:", dev.name);
                 const payload = JSON.stringify({
                   action: "update",
                   apikey: dev.apikey || auth.data.user.apikey,
