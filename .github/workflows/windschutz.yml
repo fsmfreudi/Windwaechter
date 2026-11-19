@@ -1,27 +1,51 @@
+name: Windschutz Storen
 
-1s
-7s
-Run npm install ewelink-api --silent
-node:internal/process/promises:394
-    triggerUncaughtException(err, true /* fromPromise */);
-    ^
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
 
-TypeError: fetch failed
-    at Object.processResponse (node:internal/deps/undici/undici:13124:20)
-    at node:internal/deps/undici/undici:13512:23
-    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at node:internal/deps/undici/undici:18000:7
-    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
-    at async [eval]:5:17 {
-  [cause]: Error: getaddrinfo ENOTFOUND weather.com{process.env.station_id}&format=json&units=m&apikey=***
-      at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:123:26) {
-    errno: -3008,
-    code: 'ENOTFOUND',
-    syscall: 'getaddrinfo',
-    hostname: 'weather.com{process.env.station_id}&format=json&units=m&apikey=***'
-  }
-}
+jobs:
+  check-wind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Winddaten prüfen und eWeLink Storen steuern
+        env:
+          STATION_ID: ${{ secrets.WU_STATION_ID }}
+          API_KEY: ${{ secrets.WU_API_KEY }}
+          EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
+          EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
+          DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
+          GRENZWERT_KMH: 35
+        run: |
+          npm install ewelink-api --silent
+          node -e '
+            const ewelink = require("ewelink-api");
+            (async () => {
+              const url = "https://weather.com" + process.env.STATION_ID + "&format=json&units=m&apiKey=" + process.env.API_KEY;
+              const res = await fetch(url);
+              if (!res.ok) {
+                throw new Error("Weather Underground Fehler: HTTP " + res.status);
+              }
+              const data = await res.json();
+              const obs = (data.observations && data.observations[0] && data.observations[0].metric) ? data.observations[0].metric : {};
+              const wind = obs.windSpeed || 0;
+              const boeen = obs.windGust || 0;
+              const grenze = Number(process.env.GRENZWERT_KMH);
 
-Node.js v24.22.2
-Error: Process completed with exit code 1.
-0s
+              console.log("Aktueller Wind: " + wind + " km/h | Böen: " + boeen + " km/h");
+
+              if (wind >= grenze || boeen >= grenze) {
+                console.log("Grenzwert überschritten! Sende Befehl an eWeLink...");
+                const connection = new ewelink({
+                  email: process.env.EWELINK_EMAIL,
+                  password: process.env.EWELINK_PASSWORD,
+                  region: "eu"
+                });
+                const status = await connection.setDevicePowerState(process.env.DEVICE_ID, "on");
+                console.log("eWeLink Antwort:", status);
+              } else {
+                console.log("Wind im grünen Bereich. Keine Aktion nötig.");
+              }
+            })();
+          '
