@@ -18,21 +18,21 @@ jobs:
           DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
           GRENZWERT_KMH: 35
         run: |
-          CLEAN_STATION=$(echo "$STATION_ID" | tr -d '[:space:]')
-          CLEAN_KEY=$(echo "$API_KEY" | tr -d '[:space:]')
-          curl -sS "https://weather.com{CLEAN_STATION}&format=json&units=m&apiKey=${CLEAN_KEY}" -o wetter.json
-          
           npm install ewelink-api --silent
           node -e '
-            const fs = require("fs");
             const ewelink = require("ewelink-api");
             (async () => {
-              const raw = fs.readFileSync("wetter.json", "utf8");
-              if (!raw) {
-                throw new Error("Keine Daten von Weather Underground erhalten. Prüfe WU_STATION_ID und WU_API_KEY.");
+              const station = (process.env.STATION_ID || "").trim();
+              const key = (process.env.API_KEY || "").trim();
+              const host = ["api", "weather", "com"].join(".");
+              const url = "https://" + host + "/v2/pws/observations/current?stationId=" + station + "&format=json&units=m&apiKey=" + key;
+
+              const res = await fetch(url);
+              if (!res.ok) {
+                throw new Error("Weather Underground Fehler: HTTP " + res.status);
               }
-              const data = JSON.parse(raw);
-              const first = Array.isArray(data.observations) ? data.observations[0] : null;
+              const data = await res.json();
+              const first = Array.isArray(data.observations) ? data.observations.at(0) : null;
               const metric = first && first.metric ? first.metric : {};
               const wind = Number(metric.windSpeed || 0);
               const boeen = Number(metric.windGust || 0);
