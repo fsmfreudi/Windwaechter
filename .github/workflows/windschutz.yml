@@ -15,7 +15,6 @@ jobs:
           API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
-          DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
           GRENZWERT_KMH: 5
         run: |
           npm install ewelink-api-next --silent
@@ -66,6 +65,7 @@ jobs:
                     });
                   }
                 );
+
                 await new Promise(r => setTimeout(r, 1500));
 
                 const things = await client.device.getAllThings();
@@ -76,7 +76,7 @@ jobs:
 
                 for (const item of dualR3List) {
                   const dev = item.itemData;
-                  console.log("Sende Hochfahr-Befehl an:", dev.name, "(" + dev.deviceid + ")");
+                  console.log("Sende Hochfahr-Befehl an:", dev.name);
                   const payload = JSON.stringify({
                     action: "update",
                     apikey: dev.apikey || auth.data.user.apikey,
@@ -91,5 +91,8 @@ jobs:
 
                 await new Promise(r => setTimeout(r, 2000));
                 process.exit(0);
-
-                
+              } else {
+                console.log("Wind im grünen Bereich. Keine Aktion nötig.");
+              }
+            })();
+          '
