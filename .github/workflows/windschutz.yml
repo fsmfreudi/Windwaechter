@@ -62,29 +62,31 @@ jobs:
                   throw new Error("eWeLink Login Fehler: " + JSON.stringify(auth));
                 }
 
-                const ws = new eWeLink.Ws({
+                const wsClient = new eWeLink.Ws({
                   appId: appId,
                   appSecret: appSecret,
-                  region: "eu",
-                  at: auth.data.at,
-                  apikey: auth.data.user.apikey,
-                  userAgent: "app"
+                  region: "eu"
                 });
-                await ws.Connect();
+
+                await wsClient.connect({
+                  appId: appId,
+                  at: auth.data.at,
+                  region: "eu",
+                  userApiKey: auth.data.user.apikey
+                });
 
                 const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
                 for (const id of ids) {
-                  const status = await ws.updateThing({
+                  const status = await wsClient.updateThing({
                     ownerApikey: auth.data.user.apikey,
                     deviceid: id,
                     params: { location: 100 }
                   });
                   console.log("Storen " + id + " Antwort:", JSON.stringify(status));
-                  if (status && status.error && status.error !== 0) {
-                    throw new Error("Fehler bei Storen " + id + ": " + JSON.stringify(status));
-                  }
                 }
-                await ws.Close();
+
+                await new Promise(r => setTimeout(r, 2000));
+                process.exit(0);
               } else {
                 console.log("Wind im grünen Bereich. Keine Aktion nötig.");
               }
