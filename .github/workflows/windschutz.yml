@@ -79,7 +79,7 @@ jobs:
 
                 const ids = (process.env.DEVICE_ID || "").split(",").map(id => id.trim()).filter(Boolean);
                 for (const id of ids) {
-                  await wsClient.Connect.updateState(id, { location: 100 });
+                  await wsClient.Connect.updateState(id, { location: 0 });
                   console.log("Befehl an Storen " + id + " gesendet!");
                   await new Promise(r => setTimeout(r, 500));
                 }
