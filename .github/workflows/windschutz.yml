@@ -9,11 +9,10 @@ jobs:
   check-wind:
     runs-on: ubuntu-latest
     steps:
-      - name: eWeLink Schalter-Typ prüfen
+      - name: eWeLink Geräte und Region prüfen
         env:
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
-          DEVICE_ID: ${{ secrets.EWELINK_DEVICE_ID }}
         run: |
           npm install ewelink-api --silent
           node -e '
@@ -26,9 +25,7 @@ jobs:
                 password: process.env.EWELINK_PASSWORD.trim(),
                 region: "eu"
               });
-              const firstId = (process.env.DEVICE_ID || "").split(",").at(0).trim();
-              const device = await connection.getDevice(firstId);
-              console.log("MODELL:", device.productModel);
-              console.log("PARAMETER:", JSON.stringify(device.params));
+              const devices = await connection.getDevices();
+              console.log("ANTWORT:", JSON.stringify(devices).slice(0, 1500));
             })();
           '
