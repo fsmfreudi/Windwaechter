@@ -24,104 +24,137 @@ jobs:
           npm install ewelink-api-next --silent
           node -e '
             const eWeLink = require("ewelink-api-next").default;
+
             (async () => {
-              const station = (process.env.STATION_ID || "").trim();
-              const key = (process.env.API_KEY || "").trim();
-              const host = ["api", "weather", "com"].join(".");
-              const url = "https://" + host + "/v2/pws/observations/current?stationId=" + station + "&format=json&units=m&apiKey=" + key;
-
-              const res = await fetch(url);
-              const data = await res.json();
-              const first = Array.isArray(data.observations) ? data.observations.at(0) : null;
-              const metric = first && first.metric ? first.metric : {};
-              const wind = Number(metric.windSpeed || 0);
-              const boeen = Number(metric.windGust || 0);
-              const solar = Number((first && first.solarRadiation) || 0);
-
-              const maxWind = Number(process.env.GRENZWERT_WIND_KMH);
-              const minSolar = Number(process.env.GRENZWERT_SOLAR_WM2);
-              const startUhr = Number(process.env.SONNE_START_UHR);
-              const endeUhr = Number(process.env.SONNE_ENDE_UHR);
-              const sonnePos = Number(process.env.SONNE_ZIEL_PROZENT);
-
-              const stundeCH = Number(new Intl.DateTimeFormat("de-CH", {
-                timeZone: "Europe/Zurich",
-                hour: "numeric",
-                hour12: false
-              }).format(new Date()));
-
-              console.log("Zeit (CH): " + stundeCH + " Uhr | Wind: " + wind + " km/h | Böen: " + boeen + " km/h | Sonne: " + solar + " W/m²");
-
-              let zielPosition = null;
-              if (wind >= maxWind || boeen >= maxWind) {
-                console.log("Wind-Grenzwert überschritten! Fahre alle Storen hoch (100%)...");
-                zielPosition = 100;
-              } else if (stundeCH >= startUhr && stundeCH < endeUhr && solar >= minSolar) {
-                console.log("Starke Sonne im Zeitfenster! Fahre Storen auf " + sonnePos + "%...");
-                zielPosition = sonnePos;
-              } else {
-                console.log("Kein Handlungsbedarf. Alles im grünen Bereich.");
-                process.exit(0);
-              }
-
-              const login = (process.env.EWELINK_EMAIL || "").trim();
-              const isPhone = login.startsWith("+");
-              const appId = "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak";
-              const appSecret = "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV";
-
-              const client = new eWeLink.WebAPI({ appId, appSecret, region: "eu" });
-              const auth = await client.user.login({
-                account: login,
-                password: process.env.EWELINK_PASSWORD.trim(),
-                areaCode: isPhone ? login.slice(0, 3) : "+41"
-              });
-
-              let socket;
-              const wsClient = new eWeLink.Ws({ appId, appSecret, region: "eu" });
-              await wsClient.Connect.create(
-                {
-                  appId: appId,
-                  at: auth.data.at,
-                  region: "eu",
-                  userApiKey: auth.data.user.apikey
-                },
-                (ws) => {
-                  socket = ws;
-                  ws.on("message", (msg) => {
-                    console.log("DUALR3 RÜCKMELDUNG:", msg.toString());
-                  });
-                }
-              );
-
-              await new Promise(r => setTimeout(r, 1500));
-
-              const things = await client.device.getAllThings();
-              const list = (things.data && things.data.thingList) || [];
-              const dualR3List = list.filter(t => t.itemData && t.itemData.productModel === "DUALR3");
-
-              for (const item of dualR3List) {
-                const dev = item.itemData;
-                const aktuell = dev.params && typeof dev.params.currLocation === "number" ? dev.params.currLocation : null;
-
-                if (aktuell !== null && Math.abs(aktuell - zielPosition) <= 5) {
-                  console.log(dev.name + " ist bereits auf Zielposition (" + aktuell + "%). Überspringe.");
-                  continue;
+              try {
+                const station = (process.env.STATION_ID || "").trim();
+                const key = (process.env.API_KEY || "").trim();
+                if (!station || !key) {
+                  throw new Error("WU_STATION_ID oder WU_API_KEY fehlt.");
                 }
 
-                console.log("Sende Position " + zielPosition + "% an:", dev.name);
-                const payload = JSON.stringify({
-                  action: "update",
-                  apikey: dev.apikey || auth.data.user.apikey,
-                  deviceid: dev.deviceid,
-                  userAgent: "app",
-                  sequence: String(Date.now()),
-                  params: { location: zielPosition }
+                const host = ["api", "weather", "com"].join(".");
+                const url = "https://" + host + "/v2/pws/observations/current?stationId=" + encodeURIComponent(station) + "&format=json&units=m&apiKey=" + encodeURIComponent(key);
+
+                const res = await fetch(url);
+                if (!res.ok) {
+                  throw new Error("Weather Underground API Fehler: HTTP " + res.status);
+                }
+
+                const data = await res.json();
+                const first = Array.isArray(data.observations) ? data.observations.at(0) : null;
+                if (!first || !first.metric) {
+                  throw new Error("Keine aktuellen Beobachtungsdaten von der Station erhalten.");
+                }
+
+                const metric = first.metric;
+                const wind = Number(metric.windSpeed || 0);
+                const boeen = Number(metric.windGust || 0);
+                const solar = Number(first.solarRadiation || 0);
+
+                const maxWind = Number(process.env.GRENZWERT_WIND_KMH);
+                const minSolar = Number(process.env.GRENZWERT_SOLAR_WM2);
+                const startUhr = Number(process.env.SONNE_START_UHR);
+                const endeUhr = Number(process.env.SONNE_ENDE_UHR);
+                const sonnePos = Number(process.env.SONNE_ZIEL_PROZENT);
+
+                const stundeCH = Number(new Intl.DateTimeFormat("de-CH", {
+                  timeZone: "Europe/Zurich",
+                  hour: "numeric",
+                  hour12: false
+                }).format(new Date()));
+
+                console.log("Zeit (CH): " + stundeCH + " Uhr | Wind: " + wind + " km/h | Böen: " + boeen + " km/h | Sonne: " + solar + " W/m²");
+
+                let zielPosition = null;
+                if (wind >= maxWind || boeen >= maxWind) {
+                  console.log("Wind-Grenzwert überschritten! Fahre alle Storen hoch (100%)...");
+                  zielPosition = 100;
+                } else if (stundeCH >= startUhr && stundeCH < endeUhr && solar >= minSolar) {
+                  console.log("Starke Sonne im Zeitfenster! Fahre Storen auf " + sonnePos + "%...");
+                  zielPosition = sonnePos;
+                } else {
+                  console.log("Kein Handlungsbedarf. Alles im grünen Bereich.");
+                  process.exit(0);
+                }
+
+                const login = (process.env.EWELINK_EMAIL || "").trim();
+                const password = (process.env.EWELINK_PASSWORD || "").trim();
+                if (!login || !password) {
+                  throw new Error("EWELINK_EMAIL oder EWELINK_PASSWORD fehlt.");
+                }
+
+                const isPhone = login.startsWith("+");
+                const appId = "4s1FXKC9FaGfoqXhmXSJneb3qcm1gOak";
+                const appSecret = "oKvCM06gvwkRbfetd6qWRrbC3rFrbIpV";
+
+                const client = new eWeLink.WebAPI({ appId, appSecret, region: "eu" });
+                const auth = await client.user.login({
+                  account: login,
+                  password,
+                  areaCode: isPhone ? login.slice(0, 3) : "+41"
                 });
-                socket.send(payload);
-                await new Promise(r => setTimeout(r, 1000));
-              }
 
-              await new Promise(r => setTimeout(r, 2000));
-              process.exit(0);
+                if (!auth || !auth.data || !auth.data.at || !auth.data.user) {
+                  throw new Error("eWeLink Login fehlgeschlagen.");
+                }
+
+                let socket = null;
+                const wsClient = new eWeLink.Ws({ appId, appSecret, region: "eu" });
+                await wsClient.Connect.create(
+                  {
+                    appId,
+                    at: auth.data.at,
+                    region: "eu",
+                    userApiKey: auth.data.user.apikey
+                  },
+                  (ws) => {
+                    socket = ws;
+                    ws.on("message", (msg) => {
+                      console.log("DUALR3 RÜCKMELDUNG:", msg.toString());
+                    });
+                  }
+                );
+
+                await new Promise(r => setTimeout(r, 1500));
+                if (!socket) {
+                  throw new Error("WebSocket-Verbindung zu eWeLink konnte nicht aufgebaut werden.");
+                }
+
+                const things = await client.device.getAllThings();
+                const list = (things.data && things.data.thingList) || [];
+                const dualR3List = list.filter(t => t.itemData && t.itemData.productModel === "DUALR3");
+
+                console.log("Gefundene DUALR3-Geräte:", dualR3List.length);
+
+                for (const item of dualR3List) {
+                  const dev = item.itemData;
+                  const aktuell = dev.params && typeof dev.params.currLocation === "number" ? dev.params.currLocation : null;
+
+                  if (aktuell !== null && Math.abs(aktuell - zielPosition) <= 5) {
+                    console.log(dev.name + " ist bereits auf Zielposition (" + aktuell + "%). Überspringe.");
+                    continue;
+                  }
+
+                  console.log("Sende Position " + zielPosition + "% an:", dev.name);
+                  const payload = JSON.stringify({
+                    action: "update",
+                    apikey: dev.apikey || auth.data.user.apikey,
+                    deviceid: dev.deviceid,
+                    userAgent: "app",
+                    sequence: String(Date.now()),
+                    params: { location: zielPosition }
+                  });
+                  socket.send(payload);
+                  await new Promise(r => setTimeout(r, 1000));
+                }
+
+                await new Promise(r => setTimeout(r, 2000));
+                try { socket.close(); } catch (_) {}
+                process.exit(0);
+              } catch (err) {
+                console.error("FEHLER:", err && err.message ? err.message : err);
+                process.exit(1);
+              }
             })();
           '
