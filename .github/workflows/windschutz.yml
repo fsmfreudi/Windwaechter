@@ -1,9 +1,12 @@
 name: Windschutz Storen
 
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
+
+# Verhindert, dass zwei Läufe gleichzeitig ausgeführt werden
+concurrency:
+  group: windschutz-storen-lock
+  cancel-in-progress: false
 
 jobs:
   check-wind:
