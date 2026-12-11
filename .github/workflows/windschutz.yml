@@ -1,4 +1,4 @@
-Name: Windschutz Storen
+name: Windschutz Storen
 
 on:
   workflow_dispatch:
