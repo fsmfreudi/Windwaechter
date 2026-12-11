@@ -1,4 +1,4 @@
-name: Windschutz Storen
+Name: Windschutz Storen
 
 on:
   workflow_dispatch:
@@ -71,10 +71,10 @@ jobs:
 
                 let zielPosition = null;
                 if (wind >= maxWind || boeen >= maxWind) {
-                  console.log("Wind-Grenzwert überschritten! Fahre alle Storen hoch (100%)...");
+                  console.log("Wind-Grenzwert überschritten! Prüfe Storen für Schutzfahrt...");
                   zielPosition = 100;
                 } else if (stundeCH >= startUhr && stundeCH < endeUhr && solar >= minSolar) {
-                  console.log("Starke Sonne im Zeitfenster! Fahre Storen auf " + sonnePos + "%...");
+                  console.log("Starke Sonne im Zeitfenster! Prüfe Storen für Öffnen auf " + sonnePos + "%...");
                   zielPosition = sonnePos;
                 } else {
                   console.log("Kein Handlungsbedarf. Alles im grünen Bereich.");
@@ -132,10 +132,23 @@ jobs:
 
                 for (const item of dualR3List) {
                   const dev = item.itemData;
-                  const aktuell = dev.params && typeof dev.params.currLocation === "number" ? dev.params.currLocation : null;
+                  const aktuell = dev.params && typeof dev.params.currLocation === "number"
+                    ? Number(dev.params.currLocation)
+                    : null;
+
+                  console.log(dev.name + " | Aktuelle Stellung (currLocation):", aktuell !== null ? aktuell + "%" : "unbekannt");
 
                   if (aktuell !== null && Math.abs(aktuell - zielPosition) <= 5) {
                     console.log(dev.name + " ist bereits auf Zielposition (" + aktuell + "%). Überspringe.");
+                    continue;
+                  }
+
+                  // Öffnen (zielPosition > aktuell): nur auslösen, wenn Store wirklich unten ist (<= 10%)
+                  const istUnten = aktuell !== null && aktuell <= 10;
+                  if (aktuell !== null && zielPosition > aktuell && !istUnten) {
+                    console.log(
+                      dev.name + " ist nicht unten (" + aktuell + "%). Öffnen auf " + zielPosition + "% wird übersprungen."
+                    );
                     continue;
                   }
 
