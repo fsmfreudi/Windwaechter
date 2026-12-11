@@ -18,15 +18,22 @@ jobs:
           API_KEY: ${{ secrets.WU_API_KEY }}
           EWELINK_EMAIL: ${{ secrets.EWELINK_EMAIL }}
           EWELINK_PASSWORD: ${{ secrets.EWELINK_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
           GRENZWERT_WIND_KMH: 35
           GRENZWERT_SOLAR_WM2: 500
           SONNE_START_UHR: 8
           SONNE_ENDE_UHR: 19
           SONNE_ZIEL_PROZENT: 15
         run: |
-          npm install ewelink-api-next --silent
+          npm install ewelink-api-next nodemailer --silent
           node -e '
             const eWeLink = require("ewelink-api-next").default;
+            const nodemailer = require("nodemailer");
 
             (async () => {
               try {
@@ -130,6 +137,8 @@ jobs:
 
                 console.log("Gefundene DUALR3-Geräte:", dualR3List.length);
 
+                const bewegteStoren = [];
+
                 for (const item of dualR3List) {
                   const dev = item.itemData;
                   const aktuell = dev.params && typeof dev.params.currLocation === "number"
@@ -162,7 +171,53 @@ jobs:
                     params: { location: zielPosition }
                   });
                   socket.send(payload);
+                  bewegteStoren.push(dev.name + " -> " + zielPosition + "%");
                   await new Promise(r => setTimeout(r, 1000));
+                }
+
+                if (bewegteStoren.length > 0) {
+                  const meldung =
+                    "Storen bewegt (" +
+                    bewegteStoren.join(", ") +
+                    ") | Wind: " +
+                    wind +
+                    " km/h | Böen: " +
+                    boeen +
+                    " km/h | Sonne: " +
+                    solar +
+                    " W/m²";
+
+                  console.log("MELDUNG:", meldung);
+
+                  const smtpHost = (process.env.SMTP_HOST || "").trim();
+                  const smtpPort = Number((process.env.SMTP_PORT || "587").trim());
+                  const smtpUser = (process.env.SMTP_USER || "").trim();
+                  const smtpPass = (process.env.SMTP_PASS || "").trim();
+                  const mailFrom = (process.env.MAIL_FROM || smtpUser).trim();
+                  const mailTo = (process.env.MAIL_TO || "").trim();
+
+                  if (smtpHost && smtpUser && smtpPass && mailFrom && mailTo) {
+                    const transporter = nodemailer.createTransport({
+                      host: smtpHost,
+                      port: smtpPort,
+                      secure: smtpPort === 465,
+                      auth: {
+                        user: smtpUser,
+                        pass: smtpPass
+                      }
+                    });
+
+                    const info = await transporter.sendMail({
+                      from: mailFrom,
+                      to: mailTo,
+                      subject: "Windschutz Storen: " + bewegteStoren.length + " bewegt",
+                      text: meldung
+                    });
+
+                    console.log("E-Mail gesendet, Message-ID:", info.messageId);
+                  } else {
+                    console.log("SMTP-Secrets nicht vollständig gesetzt – keine E-Mail gesendet.");
+                  }
                 }
 
                 await new Promise(r => setTimeout(r, 2000));
